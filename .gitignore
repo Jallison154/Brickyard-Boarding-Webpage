@@ -16,6 +16,8 @@ npm-debug.log*
 
 # Node
 node_modules/
+node_modules
+*.nosync/
 
 # Local settings and data (never commit: database, uploads, setup code, backups)
 .env
