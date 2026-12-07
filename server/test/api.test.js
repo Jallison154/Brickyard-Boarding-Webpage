@@ -215,6 +215,59 @@ test('file upload checks real file type', async () => {
   assert.equal(c.data.pets.find((p) => p.id === state.max.id).photoId, r.data.id);
 });
 
+test('paper records attach to a client and missing info is listed', async () => {
+  const png = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8ffff3f0005fe02fea7d6a4a00000000049454e44ae426082', 'hex');
+  let r = await call('POST', `/api/admin/clients/${state.client.id}/files`, png, { 'content-type': 'image/png', 'x-filename': 'card.png' });
+  assert.equal(r.status, 201);
+  const c = await call('GET', `/api/admin/clients/${state.client.id}`);
+  assert.equal(c.data.files.length, 1);
+  assert.equal(c.data.files[0].filename, 'card.png');
+  assert.ok(c.data.missing.includes('vet'));
+  assert.ok(c.data.missing.includes('rabies'));
+  r = await call('POST', '/api/admin/clients', { familyName: 'Bare' });
+  const list = await call('GET', '/api/admin/clients');
+  assert.deepEqual(list.data.find((x) => x.id === r.data.id).missing, ['phone', 'pets', 'vet']);
+});
+
+test('client info update from the website is applied to the matching client', async () => {
+  const png = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8ffff3f0005fe02fea7d6a4a00000000049454e44ae426082', 'hex');
+  const bad = await call('POST', '/api/public/updates', { name: 'Jane Smith', phone: '406-555-0101', pets: [{ name: 'Max' }],
+    files: [{ name: 'x.png', data: 'data:image/png;base64,' + Buffer.from('nope nope nope').toString('base64') }] });
+  assert.equal(bad.status, 400);
+  assert.ok(bad.data.details.files);
+
+  let r = await call('POST', '/api/public/updates', {
+    name: 'Jane Smith', phone: '406-555-0101', email: 'jane@example.com', vetName: 'Yellowstone Vet', vetPhone: '406-555-0199',
+    pets: [{ name: 'max', species: 'dog', rabiesExpires: '2029-05-01', notes: 'Afraid of thunder' }, { name: 'Pepper', species: 'cat', breed: 'Siamese' }],
+    files: [{ name: 'rabies.png', data: 'data:image/png;base64,' + png.toString('base64') }],
+  });
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  const reqs = await call('GET', '/api/admin/requests?status=new');
+  const upd = reqs.data.find((x) => x.id === r.data.id);
+  assert.equal(upd.kind, 'update');
+  assert.equal(upd.details.vetName, 'Yellowstone Vet');
+  assert.equal(upd.files.length, 1);
+  const m = await call('GET', `/api/admin/requests/${upd.id}/matches`);
+  assert.equal(m.data[0].id, state.client.id);
+
+  r = await call('POST', `/api/admin/requests/${upd.id}/approve`, { clientId: state.client.id });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.deepEqual(r.data.summary.petsAdded, ['Pepper']);
+  assert.deepEqual(r.data.summary.petsUpdated, ['Max']);
+  assert.ok(r.data.summary.client.includes('vetName'));
+  const c = await call('GET', `/api/admin/clients/${state.client.id}`);
+  assert.equal(c.data.vetName, 'Yellowstone Vet');
+  assert.equal(c.data.phone, '406-555-0101');
+  const max = c.data.pets.find((p) => p.name === 'Max');
+  assert.equal(max.rabiesExpires, '2029-05-01');
+  assert.equal(max.medications[0].name, 'Apoquel');
+  assert.match(max.notes, /Afraid of thunder/);
+  assert.equal(c.data.pets.find((p) => p.name === 'Pepper').breed, 'Siamese');
+  assert.equal(c.data.files.length, 2);
+  const cal = await call('GET', `/api/admin/calendar?from=${D(0)}&to=${D(30)}`);
+  assert.ok(!cal.data.requests.some((x) => x.id === upd.id));
+});
+
 test('legacy browser data imports', async () => {
   const r = await call('POST', '/api/admin/import/legacy', {
     clients: [{ id: 'c1', familyName: 'Old Family', contactName: 'Pat', phone: '555', dogs: [

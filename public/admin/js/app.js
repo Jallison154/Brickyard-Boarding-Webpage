@@ -7,6 +7,7 @@ import * as today from './views/today.js';
 import * as calendar from './views/calendar.js';
 import * as requests from './views/requests.js';
 import * as clients from './views/clients.js';
+import * as quickAdd from './views/quick-add.js';
 import * as messages from './views/messages.js';
 import * as settings from './views/settings.js';
 
@@ -15,6 +16,7 @@ const ROUTES = {
   calendar: { label: 'Calendar', icon: 'calendar', view: calendar },
   requests: { label: 'Requests', icon: 'inbox', view: requests, badge: 'requests' },
   clients: { label: 'Clients', icon: 'users', view: clients },
+  'quick-add': { label: 'Quick add', icon: 'bolt', view: quickAdd },
   messages: { label: 'Messages', icon: 'mail', view: messages, badge: 'messages' },
   settings: { label: 'Settings', icon: 'settings', view: settings },
 };

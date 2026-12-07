@@ -117,6 +117,12 @@ Server settings go in `/etc/brickyard/brickyard.env` (or `server/.env` locally).
 - Online requests never book anything by themselves. They land in **Requests**, and staff approve them: approving matches the client to an existing one (or creates a new one) and makes the booking.
 - The public calendar shows only "open / few spots / full / closed", never the actual numbers.
 
+## Getting clients in (going from paper)
+
+- **Quick add** (`/admin/#/quick-add`): a fast form for entering clients from memory or from paper cards. Only a family name and one pet are needed. You can photograph a paper card or vaccine record and it's saved with the client.
+- **Update link** (`/update`): text or email this to clients. They fill in their own contact details, vet, pets and medications, and can attach photos of vaccine records. Each one shows up in **Requests**. Staff see exactly what will change, untick anything they don't want, and apply it. Nothing changes on file until then.
+- **Clients → Needs info** lists everyone still missing a phone or email, pets, a rabies date or a vet.
+
 ## Moving over from the old site
 
 The old admin saved clients, appointments and care logs in the browser it was used in. To bring them over:

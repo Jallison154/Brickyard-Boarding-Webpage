@@ -185,6 +185,16 @@ const migrations = [
     PRIMARY KEY (kind, name)
   );
   `,
+  // 2: client-level files (photos of paper records), files sent with a request,
+  //    and "update my info" requests from returning clients.
+  `
+  ALTER TABLE files ADD COLUMN client_id TEXT REFERENCES clients(id) ON DELETE CASCADE;
+  ALTER TABLE files ADD COLUMN request_id TEXT REFERENCES requests(id) ON DELETE CASCADE;
+  CREATE INDEX idx_files_client ON files(client_id);
+  CREATE INDEX idx_files_request ON files(request_id);
+  ALTER TABLE requests ADD COLUMN kind TEXT NOT NULL DEFAULT 'booking';
+  ALTER TABLE requests ADD COLUMN details TEXT NOT NULL DEFAULT '{}';
+  `,
 ];
 
 db.exec(`CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)`);

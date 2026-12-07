@@ -39,8 +39,9 @@ export function createApp() {
 
   app.use(cookies);
   const json = express.json({ limit: '1mb' });
-  // The legacy import route parses its own (much larger) body.
-  app.use((req, res, next) => (req.path === '/api/admin/import/legacy' ? next() : json(req, res, next)));
+  // These routes parse their own (larger) bodies.
+  const bigBody = new Set(['/api/admin/import/legacy', '/api/public/updates']);
+  app.use((req, res, next) => (bigBody.has(req.path) ? next() : json(req, res, next)));
   app.use(express.urlencoded({ extended: false, limit: '10kb' }));
   app.use(loadUser);
 

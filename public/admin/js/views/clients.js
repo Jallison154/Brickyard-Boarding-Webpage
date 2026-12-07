@@ -6,10 +6,12 @@ import {
   fmtDate, today, stayRange, petAvatar, petNames, telLink, statusPill, nights,
 } from '../ui.js';
 import { openBookingForm, openBookingDetail } from './booking-form.js';
+import { MISSING_LABEL, openShareLink } from './quick-add.js';
 
 let root;
 let list = [];
 let query = '';
+let onlyMissing = false;
 let detail = null;
 
 export async function mount(el, { params }) {
@@ -37,11 +39,14 @@ export async function refresh() {
 
 /* ---------- list ---------- */
 
+const missingText = (m) => m.map((k) => MISSING_LABEL[k]).join(', ');
+
 function filtered() {
   const q = query.trim().toLowerCase();
-  if (!q) return list;
+  const base = onlyMissing ? list.filter((c) => c.missing.length) : list;
+  if (!q) return base;
   const digits = q.replace(/\D/g, '');
-  return list.filter((c) => c.familyName.toLowerCase().includes(q) || c.contactName.toLowerCase().includes(q)
+  return base.filter((c) => c.familyName.toLowerCase().includes(q) || c.contactName.toLowerCase().includes(q)
     || c.email.toLowerCase().includes(q) || (digits.length >= 3 && c.phone.replace(/\D/g, '').includes(digits))
     || c.pets.some((p) => p.name.toLowerCase().includes(q) || p.breed.toLowerCase().includes(q)));
 }
@@ -55,26 +60,41 @@ function renderRows() {
       <div class="client-main">
         <strong>${c.familyName}</strong>${c.contactName ? html`<span class="muted"> · ${c.contactName}</span>` : ''}
         <small>${petNames(c.pets.filter((p) => p.active)) || 'No pets on file'}</small>
+        ${c.missing.length ? html`<small class="missing-line">Needs ${missingText(c.missing)}</small>` : ''}
       </div>
       <div class="client-phone">${c.phone}</div>
       <div class="client-stay">${c.hereNow ? html`<span class="pill pill-checked_in">Here now</span>` : c.nextStay ? html`<span class="pill pill-confirmed">Next: ${fmtDate(c.nextStay)}</span>` : c.lastStay ? html`<small class="muted">Last stay ${fmtDate(c.lastStay)}</small>` : ''}</div>
-    </a>`)}`.s : html`<div class="empty-small">${query ? 'No clients match that search.' : 'No clients yet.'}</div>`.s;
+    </a>`)}`.s : html`<div class="empty-small">${query ? 'No clients match that search.' : onlyMissing ? 'Nobody is missing anything. Nice work!' : 'No clients yet.'}</div>`.s;
 }
 
 function renderList() {
   root.innerHTML = html`
     <div class="page-head">
       <div><h1>Clients <span class="count" id="clientCount">${list.length}</span></h1></div>
-      <div class="page-actions"><button class="btn btn-primary" type="button" id="addClient">${icon('plus')} New client</button></div>
+      <div class="page-actions">
+        <button class="btn btn-ghost" type="button" id="shareUpdate">${icon('mail')} Update link</button>
+        <a class="btn btn-ghost" href="#/quick-add">${icon('bolt')} Quick add</a>
+        <button class="btn btn-primary" type="button" id="addClient">${icon('plus')} New client</button>
+      </div>
     </div>
     <div class="toolbar">
       <label class="search search-lg">${icon('search')}<input type="search" id="clientSearch" placeholder="Search by family, person, phone, email, pet or breed…" value="${query}" autofocus></label>
+      <div class="seg" role="tablist">
+        <button type="button" role="tab" aria-selected="${!onlyMissing}" data-missing="0">All</button>
+        <button type="button" role="tab" aria-selected="${onlyMissing}" data-missing="1">Needs info <span class="count">${list.filter((c) => c.missing.length).length}</span></button>
+      </div>
     </div>
     <div class="client-list" id="clientRows"></div>
   `.s;
   renderRows();
   const s = $('#clientSearch', root);
   s.addEventListener('input', debounce(() => { query = s.value; renderRows(); }, 120));
+  $('#shareUpdate', root).addEventListener('click', openShareLink);
+  $$('[data-missing]', root).forEach((b) => b.addEventListener('click', () => {
+    onlyMissing = b.dataset.missing === '1';
+    $$('[data-missing]', root).forEach((x) => x.setAttribute('aria-selected', String(x === b)));
+    renderRows();
+  }));
   $('#addClient', root).addEventListener('click', () => openClientForm({ onSaved: (c) => { location.hash = `#/clients/${c.id}`; } }));
 }
 
@@ -103,6 +123,10 @@ function renderDetail() {
       </div>
     </div>
 
+    ${c.missing.length ? html`<div class="missing-banner">${icon('alert')}<span><strong>Still to fill in:</strong> ${missingText(c.missing)}.
+      ${c.files.length ? 'The paper records below may have it.' : ''}</span>
+      <button type="button" class="btn btn-ghost btn-sm" data-act="edit">Fill in</button></div>` : ''}
+
     <div class="detail-grid">
       <section class="panel">
         <h3>Contact</h3>
@@ -126,6 +150,15 @@ function renderDetail() {
     <div class="pet-grid">
       ${c.pets.length ? c.pets.map((p) => petCard(p)) : html`<p class="empty-small">No pets yet.</p>`}
     </div>
+
+    <section class="panel paper-panel">
+      <div class="panel-head"><h3>Paper records</h3>
+        <label class="btn btn-ghost btn-sm">${icon('upload')} Add photo or PDF<input type="file" accept="image/*,application/pdf" data-clientfile="${c.id}" hidden multiple></label></div>
+      ${c.files.length ? html`<div class="paper-grid">${c.files.map((f) => html`<figure class="paper-item">
+          <a href="/api/admin/files/${f.id}" target="_blank" rel="noopener">${f.mime.startsWith('image/') ? html`<img src="/api/admin/files/${f.id}" alt="${f.filename}" loading="lazy">` : html`<span class="paper-pdf">${icon('file')}PDF</span>`}</a>
+          <figcaption><span>${f.filename}</span><button type="button" class="link-btn" data-delfile="${f.id}" aria-label="Delete ${f.filename}">${icon('x')}</button></figcaption></figure>`)}</div>`
+        : html`<p class="muted small">Photos of old index cards, intake forms or vaccine certificates for this family.</p>`}
+    </section>
 
     <p class="danger-zone"><button type="button" class="link-btn btn-danger-text" data-act="delete">Delete this client…</button></p>
   `.s;
@@ -158,11 +191,11 @@ function petCard(p) {
   </article>`;
 }
 
-async function uploadFiles(petId, files, asPhoto) {
+async function uploadFiles(petId, files, asPhoto, clientId) {
   for (const f of files) {
     if (f.size > 12 * 1024 * 1024) { toast(`${f.name} is larger than 12 MB`, 'error'); continue; }
     try {
-      await api.upload(`/pets/${petId}/files${asPhoto ? '?photo=1' : ''}`, f);
+      await api.upload(clientId ? `/clients/${clientId}/files` : `/pets/${petId}/files${asPhoto ? '?photo=1' : ''}`, f);
     } catch (err) { toast(`${f.name}: ${err.message}`, 'error'); }
   }
   toast(files.length === 1 ? 'Uploaded' : `Uploaded ${files.length} files`);
@@ -207,6 +240,7 @@ document.addEventListener('change', (e) => {
   const input = e.target;
   if (input.dataset.photo && input.files.length) uploadFiles(input.dataset.photo, [...input.files], true);
   if (input.dataset.file && input.files.length) uploadFiles(input.dataset.file, [...input.files], false);
+  if (input.dataset.clientfile && input.files.length) uploadFiles(null, [...input.files], false, input.dataset.clientfile);
 });
 
 /* ---------- client form ---------- */

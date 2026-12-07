@@ -19,7 +19,59 @@ export async function refresh() {
   store.refreshCounts();
 }
 
+const UPDATE_FIELDS = [
+  ['phone', 'Phone'], ['email', 'Email'], ['address', 'Address'], ['emergencyContact', 'Emergency contact'],
+  ['emergencyPhone', 'Emergency phone'], ['vetName', 'Vet'], ['vetPhone', 'Vet phone'],
+];
+const PET_FIELDS = [
+  ['breed', 'breed'], ['sex', 'sex'], ['age', 'age'], ['weight', 'weight'], ['color', 'color'], ['food', 'food'],
+  ['rabiesExpires', 'rabies date'], ['vaccinations', 'vaccinations'], ['medications', 'medications'], ['notes', 'notes'],
+];
+const sentValue = (r, k) => (k === 'phone' || k === 'email' ? r[k] : r.details[k]) || '';
+
+function fileThumbs(files) {
+  if (!files?.length) return '';
+  return html`<div class="req-files">${files.map((f) => html`<a href="/api/admin/files/${f.id}" target="_blank" rel="noopener" title="${f.filename}">
+    ${f.mime.startsWith('image/') ? html`<img src="/api/admin/files/${f.id}" alt="${f.filename}" loading="lazy">` : html`<span class="paper-pdf">${icon('file')}PDF</span>`}</a>`)}</div>`;
+}
+
+function updateCard(r) {
+  const d = r.details;
+  const rows = UPDATE_FIELDS.filter(([k]) => k !== 'phone' && k !== 'email' && d[k]);
+  return html`<article class="req-card ${r.status}">
+    <header>
+      <div>
+        <h3>${r.name} <span class="pill pill-update">Info update</span></h3>
+        <p class="muted small">Sent ${timeAgo(r.createdAt)}${r.status !== 'new' ? html` · ${statusPill(r.status)}` : ''}</p>
+      </div>
+      <div class="req-update-meta">${r.pets.length} pet${r.pets.length === 1 ? '' : 's'}${r.files.length ? html`<br>${r.files.length} record${r.files.length === 1 ? '' : 's'} attached` : ''}</div>
+    </header>
+    <div class="req-body">
+      <p class="req-contact">${r.phone ? html`${icon('phone')} ${telLink(r.phone)}` : ''} ${r.email ? html`${icon('mail')} <a href="mailto:${r.email}">${r.email}</a>` : ''}</p>
+      ${rows.length ? html`<dl class="req-details">${rows.map(([k, label]) => html`<div><dt>${label}</dt><dd>${d[k]}</dd></div>`)}</dl>` : ''}
+      <ul class="req-pets">${r.pets.map((p) => html`<li>${petAvatar(p, 28)}<strong>${p.name}</strong><span class="muted">${p.breed || p.species}</span></li>
+        ${petDetailLine(p) ? html`<p class="req-pet-detail">${petDetailLine(p)}</p>` : ''}`)}</ul>
+      ${fileThumbs(r.files)}
+      ${r.notes ? html`<p class="req-notes prewrap">${r.notes}</p>` : ''}
+      ${r.staffNotes ? html`<p class="small muted">Staff note: ${r.staffNotes}</p>` : ''}
+    </div>
+    <footer>
+      ${r.status === 'new' ? html`
+        <button class="btn btn-ghost btn-sm" data-decline="${r.id}">Decline</button>
+        <button class="btn btn-primary btn-sm" data-review="${r.id}">${icon('check')} Review &amp; apply</button>` : ''}
+      ${r.status === 'approved' && d.appliedClientId ? html`<a class="btn btn-ghost btn-sm" href="#/clients/${d.appliedClientId}">Open client</a>` : ''}
+      ${r.status === 'declined' ? html`<button class="btn btn-ghost btn-sm" data-reopen="${r.id}">Reopen</button><button class="btn btn-ghost btn-sm btn-danger-text" data-delete="${r.id}">${icon('trash')} Delete</button>` : ''}
+    </footer>
+  </article>`;
+}
+
+function petDetailLine(p) {
+  return [p.rabiesExpires && `Rabies until ${fmtDate(p.rabiesExpires)}`, p.sex, p.age && `${p.age} yrs`, p.weight && `${p.weight} lbs`,
+    p.food && `Food: ${p.food}`, p.medications && `Meds: ${p.medications}`, p.vaccinations, p.notes].filter(Boolean).join(' · ');
+}
+
 function card(r) {
+  if (r.kind === 'update') return updateCard(r);
   const n = nights(r.startDate, r.endDate);
   return html`<article class="req-card ${r.status}">
     <header>
@@ -52,7 +104,7 @@ function card(r) {
 function render() {
   root.innerHTML = html`
     <div class="page-head">
-      <div><h1>Stay requests</h1><p class="muted">Requests sent from the website. Nothing is booked until you approve it.</p></div>
+      <div><h1>Requests</h1><p class="muted">Stay requests and info updates sent from the website. Nothing is booked or changed until you approve it.</p></div>
       <div class="page-actions">
         <div class="seg" role="tablist">
           ${[['new', 'New'], ['approved', 'Approved'], ['declined', 'Declined'], ['', 'All']].map(([v, l]) => html`<button type="button" role="tab" aria-selected="${filter === v}" data-filter="${v}">${l}</button>`)}
@@ -64,7 +116,73 @@ function render() {
   `.s;
 }
 
+async function reviewUpdate(r) {
+  const matches = await api.get(`/requests/${r.id}/matches`);
+  let chosen = matches.find((mt) => mt.score >= 3)?.id || '';
+  modal({
+    title: `Update from ${r.name}`,
+    size: 'md',
+    render(body, m) {
+      const draw = () => {
+        const client = matches.find((x) => x.id === chosen);
+        const changes = client ? UPDATE_FIELDS.filter(([k]) => sentValue(r, k) && sentValue(r, k) !== (client[k] || '')) : [];
+        body.innerHTML = html`<form class="form">
+          <div class="field">
+            <span class="label">Whose file is this?</span>
+            <div class="choice-list">
+              ${matches.map((mt) => html`<label class="choice ${chosen === mt.id ? 'on' : ''}"><input type="radio" name="client" value="${mt.id}" ${chosen === mt.id ? 'checked' : ''}>
+                <span><strong>${mt.familyName}</strong>${mt.contactName ? ' · ' + mt.contactName : ''}<small>${mt.phone} ${mt.email} · ${mt.pets.map((p) => p.name).join(', ') || 'no pets'}</small></span>
+                ${mt.score >= 3 ? html`<span class="pill pill-match">Likely match</span>` : ''}</label>`)}
+              <label class="choice ${!chosen ? 'on' : ''}"><input type="radio" name="client" value="" ${!chosen ? 'checked' : ''}>
+                <span><strong>Add as a new client</strong><small>${r.name} · ${r.phone} ${r.email}</small></span></label>
+            </div>
+          </div>
+          ${client ? html`<div class="field"><span class="label">Contact details</span>
+            ${changes.length ? html`<table class="diff-table">${changes.map(([k, label]) => html`<tr>
+                <td><input type="checkbox" name="f_${k}" checked aria-label="Update ${label}"></td>
+                <td><strong>${label}</strong></td>
+                <td>${client[k] ? html`<span class="was">${client[k]}</span>` : ''}${sentValue(r, k)}</td></tr>`)}</table>
+              <p class="small muted">Untick anything you don't want to change.</p>`
+              : html`<p class="small muted">Everything they sent already matches what's on file.</p>`}</div>` : ''}
+          <div class="field"><span class="label">Pets</span>
+            <ul class="plain small">${r.pets.map((p) => {
+              const match = client?.pets.find((cp) => cp.name.toLowerCase() === p.name.toLowerCase());
+              if (!match) return html`<li>${icon('plus')} <strong>${p.name}</strong> (${p.species}${p.breed ? ', ' + p.breed : ''}) will be added</li>`;
+              const what = PET_FIELDS.filter(([k]) => p[k] && (k === 'medications' || k === 'notes' || p[k] !== (match[k] || ''))).map(([, l]) => l);
+              return html`<li>${icon('check')} <strong>${p.name}</strong> is on file${what.length ? html`: will update ${what.join(', ')}` : ', nothing new'}</li>`;
+            })}</ul>
+            <p class="small muted">Their details fill in or replace what's on file. Nothing is erased, and new medications or notes are added alongside the old ones.</p>
+          </div>
+          ${r.files.length ? html`<p class="small">${icon('file')} ${r.files.length} record${r.files.length === 1 ? '' : 's'} will be saved to the client's paper records.</p>` : ''}
+          <label class="field">Note to keep with this request (optional) <input name="staffNotes"></label>
+          <div class="modal-actions"><span class="spacer"></span>
+            <button type="button" class="btn btn-ghost" data-close>Cancel</button>
+            <button type="submit" class="btn btn-primary">${icon('check')} ${client ? 'Apply update' : 'Add client'}</button></div>
+        </form>`.s;
+        $$('input[name=client]', body).forEach((rb) => rb.addEventListener('change', () => { chosen = rb.value; draw(); }));
+        $('[data-close]', body).addEventListener('click', () => m.close());
+        $('form', body).addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const form = e.target;
+          const fields = $$('input[name^="f_"]', form).filter((i) => i.checked).map((i) => i.name.slice(2));
+          await busy($('button[type=submit]', form), async () => {
+            try {
+              const res = await api.post(`/requests/${r.id}/approve`, { clientId: chosen, fields, staffNotes: form.elements.staffNotes.value });
+              store.invalidateClients();
+              toast(chosen ? `Updated ${client.familyName}` : `Added ${r.name}`, 'ok', { action: { label: 'Open client', run: () => { location.hash = `#/clients/${res.clientId}`; } } });
+              m.close();
+              refresh();
+            } catch (err) { toast(err.message, 'error'); }
+          });
+        });
+      };
+      draw();
+    },
+  });
+}
+
 async function review(r) {
+  if (r.kind === 'update') return reviewUpdate(r);
   const matches = await api.get(`/requests/${r.id}/matches`);
   let chosen = matches.find((mt) => mt.score >= 3)?.id || '';
 
@@ -140,7 +258,7 @@ async function review(r) {
 
 async function decline(r) {
   modal({
-    title: `Decline request from ${r.name}?`,
+    title: r.kind === 'update' ? `Decline update from ${r.name}?` : `Decline request from ${r.name}?`,
     size: 'sm',
     render(body, m) {
       body.innerHTML = html`<form class="form">

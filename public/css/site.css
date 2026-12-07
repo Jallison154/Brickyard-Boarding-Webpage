@@ -402,3 +402,27 @@ svg { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 1
 .gate-card form { display: flex; gap: 0.6rem; margin-top: 1rem; }
 .gate-card input { flex: 1; font: inherit; padding: 0.75rem 1rem; border: 1.5px solid var(--line); border-radius: 999px; background: var(--bg); color: var(--ink); }
 .form-error { color: #b3261e; font-weight: 600; margin-top: 1rem; }
+
+/* ---------- update-your-info page ---------- */
+.upd-section { padding-top: clamp(2rem, 5vw, 3.5rem); }
+.upd-head h1 { font-size: clamp(2rem, 5vw, 2.8rem); }
+.opt { font-weight: 400; color: var(--muted); font-size: 0.85em; }
+.upd-help { margin: -0.3rem 0 0.9rem; }
+.upd-pets { display: grid; gap: 1rem; margin-bottom: 0.9rem; }
+.upd-pet { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 1rem 1.1rem 0.3rem; background: var(--tint); }
+.upd-pet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.6rem; }
+.upd-pet-head h3 { font-size: 1.1rem; margin: 0; }
+.upd-pets .upd-pet:only-child .pet-remove { visibility: hidden; }
+.upd-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 0.9rem; }
+@media (max-width: 760px) { .upd-grid { grid-template-columns: 1fr 1fr; } }
+.upd-files { display: grid; gap: 0.5rem; margin-bottom: 0.8rem; }
+.upd-files:empty { display: none; }
+.upd-file { display: flex; align-items: center; gap: 0.75rem; padding: 0.45rem 0.6rem; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); }
+.upd-file img, .upd-file-doc { width: 52px; height: 52px; border-radius: 7px; object-fit: cover; flex: none; }
+.upd-file-doc { display: grid; place-items: center; background: var(--tint); color: var(--muted); font-weight: 700; font-size: 0.8rem; }
+.upd-file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.92rem; }
+.upd-file-btn { display: inline-flex; align-items: center; gap: 0.5rem; cursor: pointer; }
+.upd-file-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.upd-privacy { text-align: center; margin-top: 1rem; }
+.returning-link { margin-top: 1.2rem; padding: 0.9rem 1.1rem; border-radius: var(--radius-sm); background: var(--sage-soft); font-size: 0.97rem; }
+.returning-link a { font-weight: 700; color: var(--ink); }

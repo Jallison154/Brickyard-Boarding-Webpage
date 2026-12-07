@@ -42,7 +42,7 @@ export const pet = (r) => r && ({
 });
 
 export const file = (r) => r && ({
-  id: r.id, petId: r.pet_id, filename: r.filename, mime: r.mime, size: r.size, uploadedAt: r.uploaded_at,
+  id: r.id, petId: r.pet_id || '', clientId: r.client_id || '', filename: r.filename, mime: r.mime, size: r.size, uploadedAt: r.uploaded_at,
 });
 
 export const booking = (r) => r && ({
@@ -66,6 +66,8 @@ export const booking = (r) => r && ({
 export const request = (r) => r && ({
   id: r.id,
   status: r.status,
+  kind: r.kind || 'booking',
+  details: parseJson(r.details || '{}', {}),
   name: r.name,
   phone: r.phone,
   email: r.email,

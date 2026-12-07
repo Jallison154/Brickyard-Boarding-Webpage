@@ -1,10 +1,9 @@
 import { Router } from 'express';
 import express from 'express';
 import fs from 'node:fs';
-import path from 'node:path';
 import { db, logActivity, newId, nowIso } from '../db.js';
-import { config } from '../config.js';
 import * as S from '../lib/serialize.js';
+import { filePath, removeFileFromDisk, saveFile } from '../lib/files.js';
 import { badRequest, isDate, notFound, str, today } from '../lib/util.js';
 
 const router = Router();
@@ -78,10 +77,27 @@ export function getClientFull(id) {
   c.pets = db.prepare('SELECT * FROM pets WHERE client_id = ? ORDER BY active DESC, name COLLATE NOCASE').all(id).map(S.pet);
   const files = db.prepare('SELECT f.* FROM files f JOIN pets p ON p.id = f.pet_id WHERE p.client_id = ? ORDER BY f.uploaded_at DESC').all(id).map(S.file);
   for (const p of c.pets) p.files = files.filter((f) => f.petId === p.id);
+  // Paper records and other files that belong to the family, not one pet.
+  c.files = db.prepare('SELECT * FROM files WHERE client_id = ? ORDER BY uploaded_at DESC').all(id).map(S.file);
+  c.missing = missingInfo(c, c.pets);
   c.bookings = db.prepare('SELECT * FROM bookings WHERE client_id = ? ORDER BY start_date DESC LIMIT 100').all(id).map(S.booking);
   const bp = db.prepare(`SELECT bp.booking_id, bp.pet_id FROM booking_pets bp JOIN bookings b ON b.id = bp.booking_id WHERE b.client_id = ?`).all(id);
   for (const b of c.bookings) b.petIds = bp.filter((x) => x.booking_id === b.id).map((x) => x.pet_id);
   return c;
+}
+
+/**
+ * What's still missing from a client's record, so half-entered clients can be
+ * finished later. Keys: phone, pets, rabies, vet.
+ */
+export function missingInfo(c, pets) {
+  const out = [];
+  if (!c.phone && !c.email) out.push('phone');
+  const active = pets.filter((p) => p.active);
+  if (!active.length) out.push('pets');
+  if (active.some((p) => p.species !== 'other' && !p.rabiesExpires)) out.push('rabies');
+  if (!c.vetName) out.push('vet');
+  return out;
 }
 
 /* ---------- clients ---------- */
@@ -108,7 +124,11 @@ router.get('/clients', (req, res) => {
   for (const p of pets) (byClient[p.client_id] ||= []).push({
     id: p.id, name: p.name, species: p.species, breed: p.breed, photoId: p.photo_id || '', active: !!p.active, rabiesExpires: p.rabies_expires || '',
   });
-  res.json(rows.map((r) => ({ ...S.client(r), lastStay: r.last_stay || '', nextStay: r.next_stay || '', hereNow: !!r.here_now, pets: byClient[r.id] || [] })));
+  res.json(rows.map((r) => {
+    const c = S.client(r);
+    const cp = byClient[r.id] || [];
+    return { ...c, lastStay: r.last_stay || '', nextStay: r.next_stay || '', hereNow: !!r.here_now, pets: cp, missing: missingInfo(c, cp) };
+  }));
 });
 
 router.get('/clients/:id', (req, res) => {
@@ -132,7 +152,8 @@ router.put('/clients/:id', (req, res) => {
 router.delete('/clients/:id', (req, res) => {
   const c = db.prepare('SELECT family_name FROM clients WHERE id = ?').get(req.params.id);
   if (!c) throw notFound('Client not found');
-  const fileIds = db.prepare('SELECT f.id FROM files f JOIN pets p ON p.id = f.pet_id WHERE p.client_id = ?').all(req.params.id).map((r) => r.id);
+  const fileIds = db.prepare(`SELECT f.id FROM files f LEFT JOIN pets p ON p.id = f.pet_id
+    WHERE p.client_id = @id OR f.client_id = @id`).all({ id: req.params.id }).map((r) => r.id);
   db.prepare('DELETE FROM clients WHERE id = ?').run(req.params.id);
   for (const fid of fileIds) removeFileFromDisk(fid);
   logActivity(req.user, 'deleted client', 'client', req.params.id, c.family_name);
@@ -163,46 +184,29 @@ router.delete('/pets/:id', (req, res) => {
   res.json({ ok: true });
 });
 
-/* ---------- pet files (photos, vaccine records) ---------- */
+/* ---------- files (pet photos, vaccine records, paper records) ---------- */
 
-const ALLOWED = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif', 'image/heic': '.heic', 'application/pdf': '.pdf' };
-const uploadsDir = () => path.join(config.dataDir, 'uploads');
-const filePath = (id) => path.join(uploadsDir(), id);
+const rawUpload = express.raw({ type: () => true, limit: '12mb' });
+const uploadName = (req) => decodeURIComponent(req.get('x-filename') || 'file');
+const bodyBuf = (req) => (Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0));
 
-function removeFileFromDisk(id) {
-  fs.rmSync(filePath(id), { force: true });
-}
+router.post('/pets/:id/files', rawUpload, (req, res) => {
+  const pet = db.prepare('SELECT id, photo_id FROM pets WHERE id = ?').get(req.params.id);
+  if (!pet) throw notFound('Pet not found');
+  const f = saveFile(bodyBuf(req), uploadName(req), { petId: pet.id });
+  // First photo becomes the profile photo, or when explicitly asked.
+  if (f.mime.startsWith('image/') && (!pet.photo_id || req.query.photo === '1')) {
+    db.prepare('UPDATE pets SET photo_id = ?, updated_at = ? WHERE id = ?').run(f.id, nowIso(), pet.id);
+  }
+  res.status(201).json(S.file(f));
+});
 
-/** Magic-byte check so the declared type matches the content. */
-function sniff(buf) {
-  if (buf.length < 12) return '';
-  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
-  if (buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
-  if (buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP') return 'image/webp';
-  if (buf.subarray(0, 4).toString('ascii') === 'GIF8') return 'image/gif';
-  if (buf.subarray(0, 4).toString('ascii') === '%PDF') return 'application/pdf';
-  if (buf.subarray(4, 8).toString('ascii') === 'ftyp' && /hei[cfsx]|mif1|msf1/.test(buf.subarray(8, 12).toString('ascii'))) return 'image/heic';
-  return '';
-}
-
-router.post('/pets/:id/files',
-  express.raw({ type: () => true, limit: '12mb' }),
-  (req, res) => {
-    const pet = db.prepare('SELECT id, photo_id FROM pets WHERE id = ?').get(req.params.id);
-    if (!pet) throw notFound('Pet not found');
-    const buf = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
-    const mime = sniff(buf);
-    if (!ALLOWED[mime]) throw badRequest('Upload a JPG, PNG, WEBP, HEIC or PDF file.');
-    const name = str(decodeURIComponent(req.get('x-filename') || 'file'), 200).replace(/[\\/]/g, '_') || 'file';
-    const id = newId();
-    fs.writeFileSync(filePath(id), buf);
-    db.prepare('INSERT INTO files (id, pet_id, filename, mime, size) VALUES (?, ?, ?, ?, ?)').run(id, pet.id, name, mime, buf.length);
-    // First photo becomes the profile photo, or when explicitly asked.
-    if (mime.startsWith('image/') && (!pet.photo_id || req.query.photo === '1')) {
-      db.prepare('UPDATE pets SET photo_id = ?, updated_at = ? WHERE id = ?').run(id, nowIso(), pet.id);
-    }
-    res.status(201).json(S.file(db.prepare('SELECT * FROM files WHERE id = ?').get(id)));
-  });
+/** Family-level files, e.g. a photo of the paper card from before. */
+router.post('/clients/:id/files', rawUpload, (req, res) => {
+  if (!db.prepare('SELECT 1 FROM clients WHERE id = ?').get(req.params.id)) throw notFound('Client not found');
+  const f = saveFile(bodyBuf(req), uploadName(req), { clientId: req.params.id });
+  res.status(201).json(S.file(f));
+});
 
 router.get('/files/:id', (req, res) => {
   const f = db.prepare('SELECT * FROM files WHERE id = ?').get(req.params.id);

@@ -222,7 +222,7 @@ router.get('/calendar', (req, res) => {
     SELECT * FROM bookings
     WHERE start_date <= ? AND end_date >= ? AND status IN ('confirmed','checked_in','checked_out')
     ORDER BY start_date, start_time`).all(to, from);
-  const pendingRequests = db.prepare(`SELECT id, name, pets, start_date, end_date FROM requests WHERE status = 'new' AND start_date <= ? AND end_date >= ?`).all(to, from)
+  const pendingRequests = db.prepare(`SELECT id, name, pets, start_date, end_date FROM requests WHERE status = 'new' AND kind = 'booking' AND start_date <= ? AND end_date >= ?`).all(to, from)
     .map((r) => ({ id: r.id, name: r.name, petCount: JSON.parse(r.pets).length, startDate: r.start_date, endDate: r.end_date }));
   res.json({
     from, to,
