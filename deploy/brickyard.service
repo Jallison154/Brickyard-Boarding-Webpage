@@ -1,0 +1,28 @@
+[Unit]
+Description=Brickyard Boarding Kennel website and booking system
+After=network.target
+
+[Service]
+Type=simple
+User=brickyard
+Group=brickyard
+WorkingDirectory=/opt/brickyard/server
+EnvironmentFile=/etc/brickyard/brickyard.env
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+ExecStart=/usr/bin/node src/index.js
+Restart=always
+RestartSec=3
+
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/brickyard
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

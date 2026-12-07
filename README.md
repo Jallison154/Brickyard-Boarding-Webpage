@@ -1,79 +1,128 @@
-# Brickyard Boarding Kennel Website
+# Brickyard Boarding Kennel
 
-A modern, responsive website for Brickyard Boarding Kennel in Billings, MT. Built with HTML5, CSS3, and JavaScript, featuring a clean design and smooth animations.
+The public website and the staff admin for Brickyard Boarding Kennel in Billings, MT.
 
-## Features
+- **Website** (`/`): hours, boarding info and FAQ. It has an availability calendar, an online booking request form and a contact form.
+- **Admin** (`/admin/`): a Today board (arrivals, departures, who's here, care checklist), a calendar, and the request inbox. It also covers clients and pets (vaccines, meds, photos, documents), messages and settings.
 
-- **Responsive Design**: Works perfectly on desktop, tablet, and mobile devices
-- **Dark Mode**: Toggle between light and dark themes
-- **Admin Panel**: Complete management system for appointments, clients, and operations
-- **Photo Gallery**: Showcase facility and happy pets
-- **Contact Form**: Easy communication with potential clients
-- **Modern Animations**: Smooth hover effects and transitions
+Everything is stored in a SQLite database on the server. The old site kept its data in each browser's local storage; see [Moving over from the old site](#moving-over-from-the-old-site).
 
-## Quick Start
+## Layout
 
-### For Proxmox CT Installation
+```
+public/          the website and admin (plain HTML/CSS/JS, no build step)
+server/          Node.js API + static server (Express, SQLite)
+  src/           app code
+  test/          API tests (npm test)
+  scripts/       backup, demo data
+deploy/          installer, updater, systemd unit, nginx config
+```
 
-1. **Clone the repository:**
-   ```bash
-   git clone https://github.com/Jallison154/Brickyard-Boarding-Webpage.git
-   cd Brickyard-Boarding-Webpage
-   ```
+## Run it locally
 
-2. **Run the installation script:**
-   ```bash
-   chmod +x install.sh
-   ./install.sh
-   ```
-
-3. **Access your website:**
-   - Main site: `http://YOUR_CONTAINER_IP`
-   - Admin panel: `http://YOUR_CONTAINER_IP/admin.html`
-
-### For Updates
+You need Node.js 22 or newer.
 
 ```bash
-git pull origin main
-./update.sh
+cd server
+npm install
+npm run demo   # optional: fill an empty database with sample clients and stays
+npm run dev
 ```
 
-## File Structure
+Open http://localhost:3000 for the site and http://localhost:3000/admin/ for the admin.
 
-```
-├── index.html              # Main website
-├── admin.html              # Admin dashboard
-├── styles.css              # Main stylesheet
-├── admin.css               # Admin panel styles
-├── script.js               # Main JavaScript
-├── admin.js                # Admin panel JavaScript
-├── theme.js                # Dark mode functionality
-├── resources/
-│   └── images/             # Website images and logo
-├── install.sh              # Installation script
-├── update.sh               # Update script
-└── SETUP_COMMANDS.txt      # Manual setup instructions
+On first start the server writes a one-time setup code to `server/data/SETUP_CODE.txt`. Enter it on the admin page to create the owner account.
+
+Run the tests with `npm test`.
+
+## Install on a server (Proxmox CT, Debian or Ubuntu)
+
+As root on a fresh container:
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/Jallison154/Brickyard-Boarding-Webpage/main/deploy/install.sh)
 ```
 
-## Admin Features
+The installer:
 
-- **Client Management**: Add, edit, and manage client information
-- **Appointment Scheduling**: Book and manage boarding appointments
-- **Today's Operations**: View current check-ins and arrivals
-- **Care Management**: Track pet care and special needs
-- **Data Export**: Generate reports and export data
+- installs Node.js 22, nginx and git;
+- clones the code to `/opt/brickyard`;
+- keeps the data in `/var/lib/brickyard`;
+- writes the settings to `/etc/brickyard/brickyard.env`;
+- runs the app as the `brickyard` systemd service behind nginx on port 80;
+- adds a daily database backup;
+- prints the setup code at the end.
 
-## Browser Support
+If the old static site is set up in nginx on the same machine, the installer turns it off.
 
-- Chrome (recommended)
-- Firefox
-- Safari
-- Edge
+**HTTPS:** once a domain points at the server, run:
 
-## License
+```bash
+apt install certbot python3-certbot-nginx && certbot --nginx -d yourdomain.com
+```
 
-© 1995-2025 Brickyard Boarding Kennel. All rights reserved.
+Then set `SECURE_COOKIES=true` in `/etc/brickyard/brickyard.env` and run `systemctl restart brickyard`.
 
-## Support
+### Updating
 
-For technical support or questions about the website, please contact the development team.
+```bash
+sudo /opt/brickyard/deploy/update.sh
+```
+
+The update script:
+
+- backs up the database first;
+- pulls the latest code and reinstalls dependencies;
+- restarts the app.
+
+If the app doesn't come back up, it prints the exact rollback command.
+
+### Useful commands
+
+```bash
+systemctl status brickyard                 # is it running?
+journalctl -u brickyard -n 100             # recent logs
+cd /opt/brickyard/server && sudo -u brickyard sh -c 'set -a; . /etc/brickyard/brickyard.env; set +a; npm run user -- list'
+#   ...npm run user -- add <name> owner|staff   /   npm run user -- reset <name>
+```
+
+Backups are in `/var/lib/brickyard/backups`; the newest 30 are kept. Admin → Settings → Data & backup also has a full JSON export.
+
+## Settings
+
+Most settings live in **Admin → Settings**:
+
+- business phone, email and address;
+- the site announcement banner;
+- dog and cat capacity;
+- closed days and holidays;
+- whether online requests are open;
+- breed, food and medication lists;
+- staff accounts.
+
+Server settings go in `/etc/brickyard/brickyard.env` (or `server/.env` locally). See `server/.env.example`.
+
+| Setting | What it does |
+| --- | --- |
+| `SITE_PREVIEW_PASSWORD` | Password-protects the public site while it's being finished. Leave it empty to go live. The admin is never blocked. |
+| `SECURE_COOKIES` | Set to `true` once the site is on HTTPS. |
+| `SMTP_*` | Optional email alerts for new requests and messages. Also set "Email new requests to" in Settings. |
+| `TZ` | The kennel's time zone (default `America/Denver`). |
+
+## How scheduling works
+
+- A stay takes up the nights from drop-off to pick-up. A same-day stay counts for that one day.
+- The same pet can't be booked twice for overlapping dates.
+- Going over capacity, or a drop-off or pick-up on a closed day, gives a warning that staff can override.
+- Online requests never book anything by themselves. They land in **Requests**, and staff approve them: approving matches the client to an existing one (or creates a new one) and makes the booking.
+- The public calendar shows only "open / few spots / full / closed", never the actual numbers.
+
+## Moving over from the old site
+
+The old admin saved clients, appointments and care logs in the browser it was used in. To bring them over:
+
+1. Deploy the new site at the **same address** as the old one.
+2. Sign in to the new admin **in the same browser** that was used for the old admin.
+3. Go to **Settings → Data & backup → Import from the old admin**.
+
+If that browser can't be used on the new address, the same section has a one-line snippet. Run it in the old site's browser console to download a file, then upload the file there. Import only once. If you try a second time, the admin warns you and asks you to confirm, because a second import adds a second copy of every client and stay.

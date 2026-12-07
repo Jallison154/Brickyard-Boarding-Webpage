@@ -1,0 +1,26 @@
+{
+  "name": "brickyard-server",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Website and booking backend for Brickyard Boarding Kennel",
+  "main": "src/index.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "test": "node --test test/*.test.js",
+    "user": "node src/cli.js",
+    "demo": "node scripts/seed-demo.js",
+    "backup": "node scripts/backup.js"
+  },
+  "dependencies": {
+    "better-sqlite3": "^13.2.0",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.5",
+    "helmet": "^8.3.0",
+    "nodemailer": "^10.6.4"
+  }
+}
